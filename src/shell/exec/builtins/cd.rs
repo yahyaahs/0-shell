@@ -1,53 +1,75 @@
-use crate::shell::Shell;
-use std::{env, path::PathBuf};
+use super::*;
 
-pub fn cd(shell: &mut Shell, args: &Vec<String>) {
-    if args.len() == 0 {
-        let home = env::home_dir();
-        match home {
-            Some(path) => shell.cwd = path,
-            None => println!("cd: no such file or directory: home"),
-        }
-    } else if args.len() == 1 {
-        let home_dir = match env::home_dir() {
-            Some(rv_path) => args[0].replace("~", rv_path.to_str().unwrap()),
-            None => "~".to_string(),
+use std::{env, io::ErrorKind, path::PathBuf};
+
+pub fn cd(shell: &mut Shell, cmd: &Cmd) {
+    if !shell.cwd.exists() {
+        write_(&format!(
+            "cd: warning: directory {} was deleted, switching to root \"/\"\n",
+            shell.cwd.display()
+        ));
+        let root = PathBuf::from("/");
+        if env::set_current_dir(root.clone()).is_err() {
+            eprintln!("cd: undefined error\n");
         };
-        let new_path = if args[0].starts_with('~') {
-            match env::home_dir() {
-                Some(rv_path) => args[0].replace("~", rv_path.to_str().unwrap()),
-                None => {
-                    println!("cd: no such file or directory: {}", args[0]);
+        shell.cwd = root;
+        return;
+    }
+
+    if cmd.args.is_empty() {
+        let home = env::var("HOME");
+        match home {
+            Ok(path) => {
+                if let Err(_) = env::set_current_dir(&path) {
+                    write_(&format!("cd: no such file or directory: {}\n", path));
+                } else {
+                    shell.cwd = PathBuf::from(path);
+                }
+            }
+            Err(_) => write_("cd: cannot find HOME directory set\n"),
+        }
+    } else if cmd.args.len() == 1 {
+        let mut target_path = PathBuf::from(&cmd.args[0]);
+
+        if cmd.args[0].starts_with("~") {
+            let home = env::var("HOME");
+            match home {
+                Ok(path) => target_path = PathBuf::from(cmd.args[0].replace("~", &path)),
+                Err(_) => {
+                    write_("cd: cannot find HOME directory set\n");
                     return;
                 }
             }
+        }
+
+        let final_path = if target_path.is_absolute() {
+            target_path
         } else {
-            args[0].clone()
+            shell.cwd.join(target_path)
         };
 
-        if new_path.starts_with('/') {
-            let data = env::set_current_dir(new_path.clone());
-            match data {
-                Ok(_) => shell.cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
-                Err(_) => println!(
-                    "cd: no such file or directory: {}",
-                    new_path.replace(&home_dir, "~")
-                ),
-            };
-        } else {
-            let relative_new_path = shell.cwd.join(new_path.clone());
-            let data = env::set_current_dir(&relative_new_path);
-            match data {
-                Ok(_) => shell.cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
-                Err(_) => println!(
-                    "cd: no such file or directory: {}",
-                    new_path.replace(&home_dir, "~")
-                ),
-            };
+        if final_path.is_file() {
+            write_(&format!("cd: not a directory: {}\n", cmd.args[0]));
+            return;
+        }
+
+        match env::set_current_dir(&final_path) {
+            Ok(_) => {
+                shell.cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+            }
+            Err(err) => {
+                match err.kind() {
+                    ErrorKind::PermissionDenied => {
+                        write_(&format!("cd: {}: Permission denied\n", cmd.args[0]))
+                    }
+                    ErrorKind::NotFound => {
+                        write_(&format!("cd: {}: No such file or directory\n", cmd.args[0]))
+                    }
+                    _ => write_("cd: undefined error\n"),
+                };
+            }
         }
     } else {
-        println!("cd: args not suported: {}", args.join(" "));
+        write_(&format!("cd: too many arguments: {}\n", cmd.args.join(" ")));
     }
-
-    shell.update_prompt();
 }

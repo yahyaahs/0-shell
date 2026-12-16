@@ -1,18 +1,36 @@
 pub mod builtins;
-pub mod helper;
 
-use super::{Shell, State};
+use crate::shell::Shell;
 use crate::shell::parse::Cmd;
-use helper::find_non_builtins;
 
-pub fn execute_command(shell: &mut Shell, command: &Cmd) {
+use std::collections::HashMap;
+use std::ffi::OsString;
+
+pub use builtins::{
+    base::{clear, echo, exit, help, pwd},
+    cat, cd, copy, list, mkdir, mv, remove, write_,
+};
+
+pub fn execution(shell: &mut Shell, command: Cmd) {
     match shell.builtins.get(&command.exec) {
-        Some(func) => func(shell, &command.args),
-        None => match find_non_builtins(&command.exec) {
-            Some(exec) => println!("{}: command not found [{}]", command.exec.trim(), exec),
-            None => println!("{}: command not found", command.exec.trim()),
-        },
-    };
+        Some(func) => func(shell, &command),
+        None => write_(&format!("Command not found: {}\n", command.exec)),
+    }
+}
 
-    shell.state = State::Ready;
+pub fn get_builtins() -> HashMap<String, fn(&mut Shell, &Cmd)> {
+    HashMap::from([
+        ("help".to_string(), help as fn(&mut Shell, &Cmd)),
+        ("exit".to_string(), exit as fn(&mut Shell, &Cmd)),
+        ("clear".to_string(), clear as fn(&mut Shell, &Cmd)),
+        ("echo".to_string(), echo as fn(&mut Shell, &Cmd)),
+        ("pwd".to_string(), pwd as fn(&mut Shell, &Cmd)),
+        ("ls".to_string(), list::ls as fn(&mut Shell, &Cmd)),
+        ("cd".to_string(), cd::cd as fn(&mut Shell, &Cmd)),
+        ("mv".to_string(), mv::mv as fn(&mut Shell, &Cmd)),
+        ("cat".to_string(), cat::cat as fn(&mut Shell, &Cmd)),
+        ("mkdir".to_string(), mkdir::mkdir as fn(&mut Shell, &Cmd)),
+        ("rm".to_string(), remove::rm as fn(&mut Shell, &Cmd)),
+        ("cp".to_string(), copy::cp as fn(&mut Shell, &Cmd)),
+    ])
 }
